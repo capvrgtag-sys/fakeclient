@@ -1,0 +1,44 @@
+package de.fake.client;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.google.gson.JsonElement;
+import net.fabricmc.loader.api.FabricLoader;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+/** Liegt nur lokal in config/fakeclient.json. */
+public class Config {
+    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+    private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("fakeclient.json");
+    public static Config data = load();
+
+    public boolean enabled = true;
+    public String money = "";
+    public String gems = "";
+    public String stars = "";
+    public JsonElement rank;                          // Rang-Praefix inkl. Schriftart
+    public List<JsonElement> seenRanks = new ArrayList<>(); // gemerkte Raenge
+    public List<JsonElement> captured = new ArrayList<>();
+    public int[] hotbar = new int[9];                 // 0 = leer, sonst Item-Nummer
+
+    private static Config load() {
+        try {
+            Config c = GSON.fromJson(Files.readString(FILE), Config.class);
+            if (c != null) return c;
+        } catch (Exception ignored) {
+        }
+        return new Config();
+    }
+
+    public static void save() {
+        try {
+            Files.writeString(FILE, GSON.toJson(data));
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+}

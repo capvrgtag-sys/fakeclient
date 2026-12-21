@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "fakeclient",
+  "version": "1.0.0",
+  "name": "Fake Client",
+  "description": "Rein optische Fake-Werte, nur auf deinem Bildschirm.",
+  "environment": "client",
+  "entrypoints": { "client": ["de.fake.client.FakeClient"] },
+  "mixins": ["fakeclient.mixins.json"],
+  "depends": { "fabricloader": ">=0.19.3", "fabric-api": "*", "minecraft": "~26.3" }
+}

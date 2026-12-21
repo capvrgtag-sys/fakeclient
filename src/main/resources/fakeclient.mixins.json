@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "de.fake.client.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": ["TabMixin", "TeamMixin", "SlotAccessor"],
+  "injectors": { "defaultRequire": 1 }
+}
