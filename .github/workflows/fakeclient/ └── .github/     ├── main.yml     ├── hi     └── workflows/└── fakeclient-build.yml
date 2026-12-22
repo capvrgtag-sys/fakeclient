@@ -1,0 +1,42 @@
+
+name: Build Minecraft Mod
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Repository herunterladen
+        uses: actions/checkout@v4
+
+      - name: Java 25 installieren
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Gradle einrichten
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.2.1'
+
+      - name: Minecraft Mod bauen
+        run: gradle --no-daemon clean build
+
+      - name: JAR speichern
+        uses: actions/upload-artifact@v4
+        with:
+          name: fakeclient-jar
+          path: build/libs/*.jar
+          if-no-files-found: error
+          retention-days: 14
