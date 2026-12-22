@@ -1,28 +1,43 @@
 
-package de.fake.client.mixin;
+name: FakeClient Build
 
-import de.fake.client.Fakes;
-import net.minecraft.client.player.FirstPersonHandsAndItems;
-import net.minecraft.client.player.LocalPlayer;
-import net.minecraft.world.item.ItemStack;
-import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.injection.At;
-import org.spongepowered.asm.mixin.injection.Redirect;
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
 
-@Mixin(FirstPersonHandsAndItems.class)
-public class HandMixin {
+permissions:
+  contents: read
 
-    @Redirect(
-        method = "tick",
-        at = @At(
-            value = "INVOKE",
-            target = "Lnet/minecraft/client/player/LocalPlayer;getMainHandItem()Lnet/minecraft/world/item/ItemStack;"
-        )
-    )
-    private ItemStack fake$mainHand(LocalPlayer player) {
-        ItemStack fake = Fakes.fakeMainHand();
-        return fake.isEmpty()
-            ? player.getMainHandItem()
-            : fake;
-    }
-}
+jobs:
+  build:
+    name: Build FakeClient JAR
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install Java 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.2.1'
+
+      - name: Build FakeClient
+        run: gradle --no-daemon clean build
+
+      - name: Upload FakeClient JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: fakeclient-jar
+          path: build/libs/*.jar
+          if-no-files-found: error
+          retention-days: 30
