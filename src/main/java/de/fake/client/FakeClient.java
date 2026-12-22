@@ -59,11 +59,11 @@ public class FakeClient implements ClientModInitializer {
                 Identifier.fromNamespaceAndPath("fakeclient", "items"), (g, tick) -> {
                     Minecraft mc = Minecraft.getInstance();
                     if (!Fakes.active()) return;
-                    var items = Fakes.library();
+                    var list = Fakes.library();
                     for (int i = 0; i < 9; i++) {
                         int n = Config.data.hotbar[i];
-                        if (n <= 0 || n > items.size() || !mc.player.getInventory().getItem(i).isEmpty()) continue;
-                        ItemStack stack = items.get(n - 1);
+                        if (n <= 0 || n > list.size() || !mc.player.getInventory().getItem(i).isEmpty()) continue;
+                        ItemStack stack = list.get(n - 1);
                         int x = g.guiWidth() / 2 - 88 + i * 20;
                         int y = g.guiHeight() - 19;
                         g.item(stack, x, y);
