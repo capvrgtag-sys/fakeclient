@@ -20,11 +20,15 @@ public class FakeClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         KeyMapping menu = key("key.fakeclient.menu", InputConstants.KEY_J);
+        KeyMapping items = key("key.fakeclient.items", InputConstants.KEY_H);
         KeyMapping capture = key("key.fakeclient.capture", InputConstants.KEY_K);
 
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
             while (menu.consumeClick()) {
                 if (mc.player != null) mc.gui.setScreen(new MenuScreen());
+            }
+            while (items.consumeClick()) {
+                if (mc.player != null) mc.gui.setScreen(new ItemPickerScreen());
             }
             while (capture.consumeClick()) {
                 if (mc.player != null) Fakes.capture(mc.player.getMainHandItem());

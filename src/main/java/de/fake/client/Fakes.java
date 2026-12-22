@@ -2,6 +2,11 @@ package de.fake.client;
 
 import com.mojang.serialization.JsonOps;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.item.ItemStackRenderState;
+import net.minecraft.world.entity.Avatar;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.client.multiplayer.PlayerInfo;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
@@ -22,12 +27,48 @@ public class Fakes {
         library = null;
     }
 
-    public static boolean active() {
+    /** 0 = HugoSMP, 1 = DonutSMP, -1 = aus. Ohne Server (zum Testen) gilt der gewaehlte Tab. */
+    public static int profile() {
         Minecraft mc = Minecraft.getInstance();
-        if (!Config.data.enabled || mc.player == null) return false;
+        if (!Config.data.enabled || mc.player == null) return -1;
         var server = mc.getCurrentServer();
-        // Nur auf HugoSMP (und in Einzelspielerwelten zum Testen)
-        return server == null || server.ip.toLowerCase().contains("hugosmp");
+        if (server == null) return Config.data.tab;
+        String ip = server.ip.toLowerCase();
+        if (ip.contains("donutsmp")) return 1;
+        if (ip.contains("hugosmp")) return 0;
+        return -1;
+    }
+
+    public static boolean active() {
+        return profile() >= 0;
+    }
+
+    // ---------- DonutSMP: Zeilen ohne Beschriftung, nur Symbol + Zahl ----------
+
+    /** Zuletzt gesehene Scoreboard-Zeilen (Symbol -> Zeile), damit du sie im Menue zuordnen kannst. */
+    public static final java.util.LinkedHashMap<String, Component> seenLines = new java.util.LinkedHashMap<>();
+
+    private static MutableComponent swap(Component line, int digitAt, String value) {
+        var sib = cut(line, digitAt, digitAt + 1).getSiblings();
+        Style style = sib.isEmpty() ? Style.EMPTY : sib.get(0).getStyle();
+        return cut(line, 0, digitAt).append(Component.literal(value).withStyle(x -> style));
+    }
+
+    private static MutableComponent donut(MutableComponent line) {
+        String s = line.getString();
+        int d = 0;
+        while (d < s.length() && !Character.isDigit(s.charAt(d))) d++;
+        if (d == 0 || d >= s.length() || s.length() > 30) return line;
+        String prefix = s.substring(0, d);
+        if (prefix.strip().isEmpty()) return line;
+        for (char ch : prefix.toCharArray()) {
+            if (Character.isLetterOrDigit(ch)) return line;   // Spielernamen & Co. ignorieren
+        }
+        seenLines.put(prefix, line.copy());
+        if (seenLines.size() > 10) seenLines.remove(seenLines.keySet().iterator().next());
+        Integer role = Config.data.donutRoles.get(prefix);
+        String v = role == null ? "" : role == 1 ? Config.data.donutMoney : role == 2 ? Config.data.donutShards : "";
+        return v.isEmpty() ? line : swap(line, d, v);
     }
 
     /** Ausschnitt eines Textes, Farben und Schriftarten bleiben erhalten. */
@@ -45,7 +86,9 @@ public class Fakes {
     }
 
     public static MutableComponent sidebar(MutableComponent line) {
-        if (!active()) return line;
+        int p = profile();
+        if (p < 0) return line;
+        if (p == 1) return donut(line);
         String s = line.getString();
         String[][] values = {{"Geld ", Config.data.money}, {"Gems ", Config.data.gems}, {"Stars ", Config.data.stars}};
         for (String[] v : values) {
@@ -101,7 +144,7 @@ public class Fakes {
 
     /** Merkt sich jeden Rang, der in der Tab-Liste auftaucht. */
     static void collect() {
-        if (!active()) return;
+        if (profile() != 0) return;
         List<String> known = new ArrayList<>();
         for (Component c : savedRanks()) known.add(c.getString());
         boolean changed = false;
@@ -139,7 +182,7 @@ public class Fakes {
     }
 
     public static Component tabName(PlayerInfo info, Component original) {
-        if (!active() || !info.getProfile().id().equals(Minecraft.getInstance().player.getUUID())) return original;
+        if (profile() != 0 || !info.getProfile().id().equals(Minecraft.getInstance().player.getUUID())) return original;
         Component rank = rank();
         int i = original.getString().indexOf(info.getProfile().name());
         if (rank == null || i < 0) return original;
@@ -148,7 +191,7 @@ public class Fakes {
 
     /** Ersetzt deinen echten Rang direkt vor deinem Namen im Chat. */
     public static Component chat(Component message) {
-        if (!active()) return message;
+        if (profile() != 0) return message;
         var player = Minecraft.getInstance().player;
         PlayerInfo me = player.connection.getPlayerInfo(player.getUUID());
         Component rank = rank();
@@ -195,6 +238,19 @@ public class Fakes {
         return library;
     }
 
+    /** Legt ein Item in die Liste (oder findet es wieder) und gibt seine Nummer zurueck. */
+    public static int addStack(ItemStack stack) {
+        library();
+        var json = ItemStack.CODEC.encodeStart(ops(), stack).result().orElse(null);
+        if (json == null) return 0;
+        int at = Config.data.captured.indexOf(json);
+        if (at >= 0) return library.size() - Config.data.captured.size() + at + 1;
+        Config.data.captured.add(json);
+        library.add(stack.copy());
+        Config.save();
+        return library.size();
+    }
+
     /** Kopiert Aussehen, Textur, Name und Lore eines echten Items. */
     public static void capture(ItemStack stack) {
         if (stack.isEmpty()) return;
@@ -206,5 +262,71 @@ public class Fakes {
         Config.save();
         Minecraft.getInstance().player.sendOverlayMessage(
                 Component.literal("Gespeichert: ").append(stack.getHoverName()));
+    }
+
+    // ---------- Namensschild, Geld unter dem Namen, Item in der Hand ----------
+
+    /** Reihenfolge: Flamme (alles vor dem Namen), dann dein Fake-Rang, dann Name. */
+    public static Component nameTag(Entity entity, Component original) {
+        var mc = Minecraft.getInstance();
+        if (profile() != 0 || entity != mc.player) return original;
+        PlayerInfo me = mc.player.connection.getPlayerInfo(mc.player.getUUID());
+        Component rank = rank();
+        if (me == null || rank == null) return original;
+        int i = original.getString().indexOf(me.getProfile().name());
+        if (i < 0) return original;
+        return Component.empty().append(cut(original, 0, i)).append(rank).append(cut(original, i, Integer.MAX_VALUE));
+    }
+
+    private static java.lang.reflect.Field field(Class<?> type, java.util.function.Predicate<java.lang.reflect.Field> ok) {
+        for (Class<?> c = type; c != null; c = c.getSuperclass()) {
+            for (var f : c.getDeclaredFields()) {
+                if (ok.test(f)) {
+                    f.setAccessible(true);
+                    return f;
+                }
+            }
+        }
+        return null;
+    }
+
+    public static ItemStack fakeMainHand() {
+        var mc = Minecraft.getInstance();
+        if (!active() || !mc.player.getMainHandItem().isEmpty()) return ItemStack.EMPTY;
+        int n = Config.data.hotbar[mc.player.getInventory().getSelectedSlot()];
+        var items = library();
+        return n > 0 && n <= items.size() ? items.get(n - 1) : ItemStack.EMPTY;
+    }
+
+    /** Wird fuer deine eigene Figur aufgerufen (F5): Geld unter dem Namen und Item in der Hand. */
+    public static void applyToRenderState(Avatar avatar, Object state) {
+        var mc = Minecraft.getInstance();
+        if (avatar != mc.player || !active()) return;
+        try {
+            if (profile() == 0 && !Config.data.money.isEmpty()) {
+                var f = field(state.getClass(), x -> x.getName().equals("scoreText") && Component.class.isAssignableFrom(x.getType()));
+                if (f != null && f.get(state) instanceof Component old) {
+                    String s = old.getString();
+                    int d = 0;
+                    while (d < s.length() && !Character.isDigit(s.charAt(d))) d++;
+                    final int at = d;
+                    var sib = cut(old, at, at + 1).getSiblings();
+                    Style style = sib.isEmpty() ? Style.EMPTY : sib.get(0).getStyle();
+                    f.set(state, cut(old, 0, at).append(Component.literal(Config.data.money).withStyle(x -> style)));
+                }
+            }
+            ItemStack fake = fakeMainHand();
+            if (!fake.isEmpty()) {
+                boolean right = avatar.getMainArm() == HumanoidArm.RIGHT;
+                var f = field(state.getClass(), x -> x.getType() == ItemStackRenderState.class
+                        && x.getName().toLowerCase().contains(right ? "right" : "left"));
+                if (f != null) {
+                    mc.getItemModelResolver().updateForTopItem((ItemStackRenderState) f.get(state), fake,
+                            right ? ItemDisplayContext.THIRD_PERSON_RIGHT_HAND : ItemDisplayContext.THIRD_PERSON_LEFT_HAND,
+                            mc.level, avatar, 0);
+                }
+            }
+        } catch (Exception ignored) {
+        }
     }
 }
