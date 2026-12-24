@@ -20,15 +20,11 @@ public class FakeClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         KeyMapping menu = key("key.fakeclient.menu", InputConstants.KEY_J);
-        KeyMapping items = key("key.fakeclient.items", InputConstants.KEY_H);
         KeyMapping capture = key("key.fakeclient.capture", InputConstants.KEY_K);
 
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
             while (menu.consumeClick()) {
                 if (mc.player != null) mc.gui.setScreen(new MenuScreen());
-            }
-            while (items.consumeClick()) {
-                if (mc.player != null) mc.gui.setScreen(new ItemPickerScreen());
             }
             while (capture.consumeClick()) {
                 if (mc.player != null) Fakes.capture(mc.player.getMainHandItem());
@@ -54,16 +50,30 @@ public class FakeClient implements ClientModInitializer {
 
         ClientReceiveMessageEvents.MODIFY_GAME.register((message, overlay) -> overlay ? message : Fakes.chat(message));
 
+        // kleines Fake-Client-Logo oben rechts
+        HudElementRegistry.attachElementAfter(VanillaHudElements.HOTBAR,
+                Identifier.fromNamespaceAndPath("fakeclient", "watermark"), (g, tick) -> {
+                    Minecraft mc = Minecraft.getInstance();
+                    if (!Config.data.watermark || !Fakes.active() || mc.options.hideGui) return;
+                    int accent = Theme.accent();
+                    String text = "Fake Client";
+                    int w = mc.font.width(text) + 12;
+                    int x = g.guiWidth() - w - 4, y = 4;
+                    g.fill(x, y, x + w, y + 14, 0xB0000000);
+                    g.fill(x, y, x + 2, y + 14, 0xFF000000 | accent);
+                    g.text(mc.font, text, x + 7, y + 3, 0xFF000000 | accent, true);
+                });
+
         // Fake-Items werden nur gezeichnet, nie ins echte Inventar gelegt
         HudElementRegistry.attachElementAfter(VanillaHudElements.HOTBAR,
                 Identifier.fromNamespaceAndPath("fakeclient", "items"), (g, tick) -> {
                     Minecraft mc = Minecraft.getInstance();
                     if (!Fakes.active()) return;
-                    var list = Fakes.library();
+                    var items = Fakes.library();
                     for (int i = 0; i < 9; i++) {
                         int n = Config.data.hotbar[i];
-                        if (n <= 0 || n > list.size() || !mc.player.getInventory().getItem(i).isEmpty()) continue;
-                        ItemStack stack = list.get(n - 1);
+                        if (n <= 0 || n > items.size() || !mc.player.getInventory().getItem(i).isEmpty()) continue;
+                        ItemStack stack = items.get(n - 1);
                         int x = g.guiWidth() / 2 - 88 + i * 20;
                         int y = g.guiHeight() - 19;
                         g.item(stack, x, y);

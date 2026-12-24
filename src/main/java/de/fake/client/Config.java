@@ -23,10 +23,15 @@ public class Config {
     public JsonElement rank;                          // Rang-Praefix inkl. Schriftart
     public List<JsonElement> seenRanks = new ArrayList<>(); // gemerkte Raenge
     public List<JsonElement> captured = new ArrayList<>();
+    public JsonElement rankDonut;                     // Donut-Rang (Teil nach dem |)
+    public List<JsonElement> seenRanksDonut = new ArrayList<>();
+    public String playtime = "";                      // HugoSMP Spielzeit
+    public String donutPlaytime = "";
     public int tab = 0;                               // 0 = HugoSMP, 1 = DonutSMP
     public String donutMoney = "";
     public String donutShards = "";
     public java.util.Map<String, Integer> donutRoles = new java.util.HashMap<>(); // Zeilen-Symbol -> 1 Geld, 2 Shards
+    public boolean watermark = true;
     public int theme = 0;
     public int opacity = 0;
     public int[] hotbar = new int[9];                 // 0 = leer, sonst Item-Nummer

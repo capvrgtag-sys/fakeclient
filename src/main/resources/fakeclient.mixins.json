@@ -2,6 +2,6 @@
   "required": true,
   "package": "de.fake.client.mixin",
   "compatibilityLevel": "JAVA_21",
-  "client": ["TabMixin", "TeamMixin", "SlotAccessor", "NameTagMixin", "AvatarMixin", "HandMixin"],
+  "client": ["TabMixin", "TabListMixin", "TeamMixin", "SlotAccessor", "NameTagMixin", "AvatarMixin", "HandMixin"],
   "injectors": { "defaultRequire": 0 }
 }

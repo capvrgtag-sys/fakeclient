@@ -4,6 +4,7 @@
   "version": "1.0.0",
   "name": "Fake Client",
   "description": "Rein optische Fake-Werte, nur auf deinem Bildschirm.",
+  "icon": "assets/fakeclient/icon.png",
   "environment": "client",
   "entrypoints": { "client": ["de.fake.client.FakeClient"] },
   "mixins": ["fakeclient.mixins.json"],

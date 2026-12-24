@@ -67,7 +67,7 @@ public class Fakes {
         seenLines.put(prefix, line.copy());
         if (seenLines.size() > 10) seenLines.remove(seenLines.keySet().iterator().next());
         Integer role = Config.data.donutRoles.get(prefix);
-        String v = role == null ? "" : role == 1 ? Config.data.donutMoney : role == 2 ? Config.data.donutShards : "";
+        String v = role == null ? "" : role == 1 ? Config.data.donutMoney : role == 2 ? Config.data.donutShards : role == 3 ? Config.data.donutPlaytime : "";
         return v.isEmpty() ? line : swap(line, d, v);
     }
 
@@ -90,7 +90,7 @@ public class Fakes {
         if (p < 0) return line;
         if (p == 1) return donut(line);
         String s = line.getString();
-        String[][] values = {{"Geld ", Config.data.money}, {"Gems ", Config.data.gems}, {"Stars ", Config.data.stars}};
+        String[][] values = {{"Geld ", Config.data.money}, {"Gems ", Config.data.gems}, {"Stars ", Config.data.stars}, {"Spielzeit ", Config.data.playtime}};
         for (String[] v : values) {
             int i = s.indexOf(v[0]);
             if (i < 0 || v[1].isEmpty()) continue;
@@ -103,7 +103,7 @@ public class Fakes {
         return line;
     }
 
-    // ---------- Raenge ----------
+    // ---------- Raenge (pro Server) ----------
 
     public static Component displayName(PlayerInfo info) {
         Component shown = info.getTabListDisplayName();
@@ -112,19 +112,38 @@ public class Fakes {
                 Component.literal(info.getProfile().name()));
     }
 
-    public static Component rank() {
-        if (Config.data.rank == null) return null;
-        return ComponentSerialization.CODEC.parse(ops(), Config.data.rank).result().orElse(null);
+    private static List<com.google.gson.JsonElement> seenList(int p) {
+        return p == 1 ? Config.data.seenRanksDonut : Config.data.seenRanks;
     }
 
-    public static void setRank(Component prefix) {
-        Config.data.rank = prefix == null ? null
+    public static Component rank() {
+        return rank(profile());
+    }
+
+    public static Component rank(int p) {
+        var json = p == 1 ? Config.data.rankDonut : Config.data.rank;
+        if (json == null) return null;
+        return ComponentSerialization.CODEC.parse(ops(), json).result().orElse(null);
+    }
+
+    public static void setRank(int p, Component prefix) {
+        var json = prefix == null ? null
                 : ComponentSerialization.CODEC.encodeStart(ops(), prefix).result().orElse(null);
+        if (p == 1) Config.data.rankDonut = json;
+        else Config.data.rank = json;
         Config.save();
     }
 
-    /** Alle Praefixe, die gerade in der Tab-Liste vorkommen. */
-    public static List<Component> ranksOnline() {
+    /** HugoSMP: alles vor dem Namen. DonutSMP: nur der Teil nach dem letzten |. */
+    private static Component rankPart(Component full, int nameAt, int p) {
+        String s = full.getString();
+        int bar = p == 1 ? s.lastIndexOf('|', nameAt) : -1;
+        if (p == 1 && bar < 0) return null;
+        return cut(full, bar + 1, nameAt);
+    }
+
+    /** Alle Raenge, die gerade in der Tab-Liste vorkommen. */
+    public static List<Component> ranksOnline(int p) {
         List<Component> out = new ArrayList<>();
         List<String> seen = new ArrayList<>();
         var player = Minecraft.getInstance().player;
@@ -133,10 +152,11 @@ public class Fakes {
             Component full = displayName(info);
             int i = full.getString().indexOf(info.getProfile().name());
             if (i <= 0) continue;
-            Component prefix = cut(full, 0, i);
-            if (!seen.contains(prefix.getString())) {
-                seen.add(prefix.getString());
-                out.add(prefix);
+            Component part = rankPart(full, i, p);
+            if (part == null || part.getString().isBlank()) continue;
+            if (!seen.contains(part.getString())) {
+                seen.add(part.getString());
+                out.add(part);
             }
         }
         return out;
@@ -144,69 +164,117 @@ public class Fakes {
 
     /** Merkt sich jeden Rang, der in der Tab-Liste auftaucht. */
     static void collect() {
-        if (profile() != 0) return;
+        int p = profile();
+        if (p < 0) return;
         List<String> known = new ArrayList<>();
-        for (Component c : savedRanks()) known.add(c.getString());
+        for (Component c : savedRanks(p)) known.add(c.getString());
         boolean changed = false;
-        for (Component c : ranksOnline()) {
-            if (known.contains(c.getString()) || Config.data.seenRanks.size() >= 60) continue;
+        for (Component c : ranksOnline(p)) {
+            if (known.contains(c.getString()) || seenList(p).size() >= 60) continue;
             var json = ComponentSerialization.CODEC.encodeStart(ops(), c).result().orElse(null);
             if (json == null) continue;
-            Config.data.seenRanks.add(json);
+            seenList(p).add(json);
             known.add(c.getString());
             changed = true;
         }
         if (changed) Config.save();
     }
 
-    private static List<Component> savedRanks() {
+    private static List<Component> savedRanks(int p) {
         List<Component> out = new ArrayList<>();
-        for (var json : Config.data.seenRanks) {
+        for (var json : seenList(p)) {
             ComponentSerialization.CODEC.parse(ops(), json).result().ifPresent(out::add);
         }
         return out;
     }
 
     /** Gemerkte Raenge plus Vorlagen fuer alle, die noch fehlen. */
-    public static List<Component> allRanks() {
-        List<Component> out = savedRanks();
-        String[] names = {"MOD", "FAMOUS", "TESTER", "MEDIA", "PREMIUM"};
-        int[] colors = {0xFFA51F, 0xFFD700, 0x55FF55, 0xA335EE, 0xB57EDC};
+    public static List<Component> allRanks(int p) {
+        List<Component> out = savedRanks(p);
+        String[] names = p == 1 ? new String[]{"MEDIA"} : new String[]{"MOD", "FAMOUS", "TESTER", "MEDIA", "PREMIUM"};
+        int[] colors = p == 1 ? new int[]{0xFF55FF} : new int[]{0xFFA51F, 0xFFD700, 0x55FF55, 0xA335EE, 0xB57EDC};
         for (int i = 0; i < names.length; i++) {
             String name = names[i];
             if (out.stream().anyMatch(c -> c.getString().contains(name))) continue;
             int color = colors[i];
-            out.add(Component.literal(name + " ").withStyle(s -> s.withColor(color).withBold(true)));
+            out.add(Component.literal((p == 1 ? " +" : "") + name + " ").withStyle(s -> s.withColor(color).withBold(true)));
         }
         return out;
     }
 
+    /** Setzt den Fake-Rang ein. keepPrefix: bei HugoSMP im Namensschild die Flamme behalten. */
+    private static Component compose(Component original, String name, Component rank, boolean keepPrefix, int p) {
+        String s = original.getString();
+        int i = s.indexOf(name);
+        if (i < 0 || rank == null) return original;
+        int keep;
+        if (p == 1) {
+            int bar = s.lastIndexOf('|', i);
+            keep = bar >= 0 ? bar + 1 : 0;
+        } else {
+            keep = keepPrefix ? i : 0;
+        }
+        return Component.empty().append(cut(original, 0, keep)).append(rank).append(cut(original, i, Integer.MAX_VALUE));
+    }
+
     public static Component tabName(PlayerInfo info, Component original) {
-        if (profile() != 0 || !info.getProfile().id().equals(Minecraft.getInstance().player.getUUID())) return original;
-        Component rank = rank();
-        int i = original.getString().indexOf(info.getProfile().name());
-        if (rank == null || i < 0) return original;
-        return Component.empty().append(rank).append(cut(original, i, Integer.MAX_VALUE));
+        int p = profile();
+        if (p < 0 || !info.getProfile().id().equals(Minecraft.getInstance().player.getUUID())) return original;
+        return compose(original, info.getProfile().name(), rank(p), false, p);
     }
 
     /** Ersetzt deinen echten Rang direkt vor deinem Namen im Chat. */
     public static Component chat(Component message) {
-        if (profile() != 0) return message;
+        int p = profile();
+        if (p < 0) return message;
         var player = Minecraft.getInstance().player;
         PlayerInfo me = player.connection.getPlayerInfo(player.getUUID());
-        Component rank = rank();
+        Component rank = rank(p);
         if (me == null || rank == null) return message;
         String name = me.getProfile().name();
         String mine = displayName(me).getString();
         int n = mine.indexOf(name);
         if (n <= 0) return message;
-        String real = mine.substring(0, n).strip();
+        int bar = p == 1 ? mine.lastIndexOf('|', n) : -1;
+        String real = mine.substring(bar + 1, n).strip();
         String text = message.getString();
         int at = text.indexOf(name);
         if (at < 0 || real.isEmpty()) return message;
         int start = text.lastIndexOf(real, at);
         if (start < 0 || !text.substring(start + real.length(), at).isBlank()) return message;
         return cut(message, 0, start).append(rank).append(cut(message, at, Integer.MAX_VALUE));
+    }
+
+    /** Tab-Liste: dich selbst an den Anfang deiner Rang-Gruppe schieben (nur bei dir). */
+    public static List<PlayerInfo> reorder(List<PlayerInfo> list) {
+        int p = profile();
+        if (p < 0) return list;
+        Component rank = rank(p);
+        var player = Minecraft.getInstance().player;
+        if (rank == null) return list;
+        String want = rank.getString().strip();
+        if (want.isEmpty()) return list;
+        List<PlayerInfo> out = new ArrayList<>(list);
+        int mine = -1;
+        for (int i = 0; i < out.size(); i++) {
+            if (out.get(i).getProfile().id().equals(player.getUUID())) mine = i;
+        }
+        if (mine < 0) return list;
+        PlayerInfo me = out.remove(mine);
+        int target = -1;
+        for (int i = 0; i < out.size() && target < 0; i++) {
+            Component full = displayName(out.get(i));
+            int at = full.getString().indexOf(out.get(i).getProfile().name());
+            Component part = at <= 0 ? null : rankPart(full, at, p);
+            if (part == null) continue;
+            String other = part.getString().strip();
+            if (other.equalsIgnoreCase(want) || (other.length() >= 3 && want.toLowerCase().contains(other.toLowerCase()))
+                    || (want.length() >= 3 && other.toLowerCase().contains(want.toLowerCase()))) {
+                target = i;
+            }
+        }
+        out.add(target >= 0 ? target : mine, me);
+        return out;
     }
 
     // ---------- Items ----------
@@ -266,16 +334,14 @@ public class Fakes {
 
     // ---------- Namensschild, Geld unter dem Namen, Item in der Hand ----------
 
-    /** Reihenfolge: Flamme (alles vor dem Namen), dann dein Fake-Rang, dann Name. */
+    /** HugoSMP: Flamme, Rang, Name. DonutSMP: dein Rang ersetzt den Rang-Teil. */
     public static Component nameTag(Entity entity, Component original) {
         var mc = Minecraft.getInstance();
-        if (profile() != 0 || entity != mc.player) return original;
+        int p = profile();
+        if (p < 0 || entity != mc.player) return original;
         PlayerInfo me = mc.player.connection.getPlayerInfo(mc.player.getUUID());
-        Component rank = rank();
-        if (me == null || rank == null) return original;
-        int i = original.getString().indexOf(me.getProfile().name());
-        if (i < 0) return original;
-        return Component.empty().append(cut(original, 0, i)).append(rank).append(cut(original, i, Integer.MAX_VALUE));
+        if (me == null) return original;
+        return compose(original, me.getProfile().name(), rank(p), true, p);
     }
 
     private static java.lang.reflect.Field field(Class<?> type, java.util.function.Predicate<java.lang.reflect.Field> ok) {
