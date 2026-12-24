@@ -32,11 +32,11 @@ public class Fakes {
         Minecraft mc = Minecraft.getInstance();
         if (!Config.data.enabled || mc.player == null) return -1;
         var server = mc.getCurrentServer();
-        if (server == null) return Config.data.tab;
+        if (server == null) return Config.data.server;
         String ip = server.ip.toLowerCase();
         if (ip.contains("donutsmp")) return 1;
         if (ip.contains("hugosmp")) return 0;
-        return -1;
+        return Config.data.server;   // andere Adresse (z. B. Proxy): der gewaehlte Server-Tab gilt
     }
 
     public static boolean active() {
@@ -53,7 +53,7 @@ public class Fakes {
 
     /** Ersetzt den Wert ab Position at bis zum Ende des Werts (Symbole der Server-Schrift bleiben stehen). */
     private static MutableComponent swap(Component line, int at, String value) {
-        String s = line.getString();
+        String s = plain(line);
         int end = at;
         while (end < s.length() && Character.getType(s.charAt(end)) != Character.PRIVATE_USE
                 && !Character.isISOControl(s.charAt(end))) end++;
@@ -62,21 +62,42 @@ public class Fakes {
         return cut(line, 0, at).append(Component.literal(value).withStyle(x -> style)).append(cut(line, end, Integer.MAX_VALUE));
     }
 
+    /** Die zuletzt gesehenen Zeilen, wie sie intern aussehen (Hilfe zur Fehlersuche im Menue). */
+    public static final java.util.ArrayDeque<String> debugLines = new java.util.ArrayDeque<>();
+
+    private static void debug(String s, Component line) {
+        StringBuilder sb = new StringBuilder();
+        for (char ch : s.toCharArray()) sb.append(ch < 128 ? String.valueOf(ch) : String.format("\\u%04X", (int) ch));
+        StringBuilder sig = new StringBuilder();
+        signature(line, sig);
+        String text = sb + (sig.length() > 0 ? " +Objekt" : "");
+        if (!debugLines.contains(text)) {
+            debugLines.addLast(text);
+            if (debugLines.size() > 6) debugLines.removeFirst();
+        }
+    }
+
     private static MutableComponent donut(MutableComponent line, boolean record) {
-        String s = line.getString();
+        String s = plain(line);
+        if (record && s.length() < 80) debug(s, line);
         int d = 0;
         while (d < s.length() && !Character.isDigit(s.charAt(d))) d++;
-        if (d == 0 || d >= s.length() || s.length() > 30) return line;
+        if (d >= s.length() || s.length() > 120) return line;
+        StringBuilder sig = new StringBuilder();
+        signature(line, sig);
         String prefix = s.substring(0, d);
-        if (prefix.strip().isEmpty()) return line;
-        for (char ch : prefix.toCharArray()) {
-            if (Character.isLetterOrDigit(ch)) return line;   // Spielernamen & Co. ignorieren
+        if (sig.length() == 0) {
+            if (prefix.strip().isEmpty()) return line;
+            for (char ch : prefix.toCharArray()) {
+                if (Character.isLetterOrDigit(ch)) return line;   // Spielernamen & Co. ignorieren
+            }
         }
+        String key = sig.length() == 0 ? prefix : prefix + "#" + sig;
         if (record) {
-            seenLines.put(prefix, line.copy());
+            seenLines.put(key, line.copy());
             if (seenLines.size() > 10) seenLines.remove(seenLines.keySet().iterator().next());
         }
-        Integer role = Config.data.donutRoles.get(prefix);
+        Integer role = Config.data.donutRoles.get(key);
         String v = role == null ? "" : switch (role) {
             case 1 -> Config.data.donutMoney;
             case 2 -> Config.data.donutShards;
@@ -86,6 +107,24 @@ public class Fakes {
             default -> "";
         };
         return v.isEmpty() ? line : swap(line, d, v);
+    }
+
+    /** Text genau so, wie cut() ihn indiziert (Sprites/Objekte zaehlen nicht mit). */
+    static String plain(Component c) {
+        StringBuilder sb = new StringBuilder();
+        c.<Object>visit((style, part) -> {
+            sb.append(part);
+            return Optional.empty();
+        }, Style.EMPTY);
+        return sb.toString();
+    }
+
+    /** Kennung der Nicht-Text-Teile (z. B. Sprite-Symbole), damit Zeilen auch ohne Text unterscheidbar sind. */
+    private static void signature(Component c, StringBuilder sb) {
+        var contents = c.getContents();
+        String n = contents.getClass().getSimpleName();
+        if (!n.contains("PlainText") && !n.contains("Literal") && !n.contains("Empty")) sb.append(contents);
+        for (Component sib : c.getSiblings()) signature(sib, sb);
     }
 
     /** Ausschnitt eines Textes, Farben und Schriftarten bleiben erhalten. */
@@ -111,7 +150,7 @@ public class Fakes {
     /** Eine Zeile mit den Fake-Werten des Servers p (0 = Hugo, 1 = Donut). */
     static MutableComponent editLine(MutableComponent line, int p, boolean record) {
         if (p == 1) return donut(line, record);
-        String s = line.getString();
+        String s = plain(line);
         String[][] values = {{"Geld ", Config.data.money}, {"Gems ", Config.data.gems}, {"Stars ", Config.data.stars},
                 {"Kills ", Config.data.kills}, {"Tode ", Config.data.deaths}, {"Clan ", Config.data.clan},
                 {"Ping ", Config.data.ping}, {"Keyall ", Config.data.keyall}, {"Spielzeit ", Config.data.playtime}};
@@ -255,7 +294,7 @@ public class Fakes {
 
     /** HugoSMP: alles vor dem Namen. DonutSMP: nur der Teil nach dem letzten |. */
     private static Component rankPart(Component full, int nameAt, int p) {
-        String s = full.getString();
+        String s = plain(full);
         int bar = p == 1 ? s.lastIndexOf('|', nameAt) : -1;
         if (p == 1 && bar < 0) return null;
         return cut(full, bar + 1, nameAt);
@@ -269,7 +308,7 @@ public class Fakes {
         for (PlayerInfo info : player.connection.getOnlinePlayers()) {
             if (info.getProfile().id().equals(player.getUUID())) continue;
             Component full = displayName(info);
-            int i = full.getString().indexOf(info.getProfile().name());
+            int i = plain(full).indexOf(info.getProfile().name());
             if (i <= 0) continue;
             Component part = rankPart(full, i, p);
             if (part == null || part.getString().isBlank()) continue;
@@ -323,7 +362,7 @@ public class Fakes {
 
     /** Setzt den Fake-Rang ein. keepPrefix: bei HugoSMP im Namensschild die Flamme behalten. */
     private static Component compose(Component original, String name, Component rank, boolean keepPrefix, int p) {
-        String s = original.getString();
+        String s = plain(original);
         int i = s.indexOf(name);
         if (i < 0 || rank == null) return original;
         int keep;
@@ -351,12 +390,12 @@ public class Fakes {
         Component rank = rank(p);
         if (me == null || rank == null) return message;
         String name = me.getProfile().name();
-        String mine = displayName(me).getString();
+        String mine = plain(displayName(me));
         int n = mine.indexOf(name);
         if (n <= 0) return message;
         int bar = p == 1 ? mine.lastIndexOf('|', n) : -1;
         String real = mine.substring(bar + 1, n).strip();
-        String text = message.getString();
+        String text = plain(message);
         int at = text.indexOf(name);
         if (at < 0 || real.isEmpty()) return message;
         int start = text.lastIndexOf(real, at);
@@ -383,7 +422,7 @@ public class Fakes {
         int target = -1;
         for (int i = 0; i < out.size() && target < 0; i++) {
             Component full = displayName(out.get(i));
-            int at = full.getString().indexOf(out.get(i).getProfile().name());
+            int at = plain(full).indexOf(out.get(i).getProfile().name());
             Component part = at <= 0 ? null : rankPart(full, at, p);
             if (part == null) continue;
             String other = part.getString().strip();
@@ -491,7 +530,7 @@ public class Fakes {
             if (profile() == 0 && !Config.data.money.isEmpty()) {
                 var f = field(state.getClass(), x -> x.getName().equals("scoreText") && Component.class.isAssignableFrom(x.getType()));
                 if (f != null && f.get(state) instanceof Component old) {
-                    String s = old.getString();
+                    String s = plain(old);
                     int d = 0;
                     while (d < s.length() && !Character.isDigit(s.charAt(d))) d++;
                     final int at = d;

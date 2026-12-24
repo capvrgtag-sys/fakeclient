@@ -12,6 +12,8 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -46,6 +48,8 @@ public class MenuScreen extends Screen {
     private long last = opened, tabStart = opened, toastAt;
     private String toast = "", query = "";
     private int px, py, W, H;
+    private boolean dropOpen;
+    private float dropT;
     private int slot = 0, amount = 1;
     private float scroll, scrollTarget;
     private int gridX, gridY, gridW, gridH, cols;
@@ -102,6 +106,31 @@ public class MenuScreen extends Screen {
             buildLeaderboard();
         }
 
+        if (Theme.isImage()) {
+            EditBox path = new EditBox(font, px + 150, py + 8, W - 150 - 62, 20, Component.literal("Bildpfad"));
+            path.setMaxLength(260);
+            path.setHint(Component.literal("Bild hierher ziehen oder Pfad einfügen"));
+            path.setResponder(v -> {
+                String clean = v.strip().replace("\"", "");
+                if (clean.isEmpty()) return;
+                try {
+                    Path pth = Path.of(clean);
+                    if (Files.isRegularFile(pth)) toast(BgImage.importFile(pth) ? "Hintergrundbild gesetzt" : "Bild nicht lesbar");
+                } catch (Exception ignored) {
+                }
+            });
+            addRenderableWidget(path);
+        }
+
+        int half = (W - 32 - 6) / 2;
+        add("key", 16, H - 54, half, 20, () -> Component.literal("Menü-Taste: " + (Config.data.keyEnabled ? "AN" : "AUS")),
+                () -> Config.data.keyEnabled = !Config.data.keyEnabled);
+        add("snd", 16 + half + 6, H - 54, half, 20, () -> Component.literal("Klick-Sound: " + (Config.data.sound ? "AN" : "AUS")),
+                () -> {
+                    Config.data.sound = !Config.data.sound;
+                    Sfx.click(1.3f, 0.3f);
+                });
+
         int fw = (W - 32 - 18) / 4;
         int fy = H - 28;
         add("on", 16, fy, fw, 20, () -> Component.literal(Config.data.enabled ? "Fakes: AN" : "Fakes: AUS"),
@@ -109,7 +138,7 @@ public class MenuScreen extends Screen {
         add("mark", 16 + (fw + 6), fy, fw, 20, () -> Component.literal(Config.data.watermark ? "Logo: AN" : "Logo: AUS"),
                 () -> Config.data.watermark = !Config.data.watermark);
         add("theme", 16 + 2 * (fw + 6), fy, fw, 20, () -> Component.literal("Design: " + Theme.name()),
-                () -> Config.data.theme = (Config.data.theme + 1) % Theme.THEMES.length);
+                () -> dropOpen = !dropOpen);
         add("done", 16 + 3 * (fw + 6), fy, fw, 20, () -> Component.literal("Fertig"), this::onClose);
     }
 
@@ -176,7 +205,7 @@ public class MenuScreen extends Screen {
         gridX = px + 16;
         gridY = py + 122;
         gridW = W - 32;
-        gridH = H - 122 - 36;
+        gridH = H - 122 - 62;
         cols = Math.max(1, gridW / 30);
         filter();
     }
@@ -208,6 +237,7 @@ public class MenuScreen extends Screen {
 
     private void switchTab(int tab) {
         Config.data.tab = tab;
+        if (tab <= 1) Config.data.server = tab;
         tabStart = System.nanoTime();
         rebuildWidgets();
     }
@@ -279,7 +309,7 @@ public class MenuScreen extends Screen {
         int bg = Theme.bg(), panel = Theme.panel(), accent = Theme.accent();
 
         g.fill(0, 0, width, height, c(165 * p, bg));
-        g.fill(px, py, px + W, py + H, c(247 * p, panel));
+        Theme.paint(g, px, py, W, H, p, (now / 1_000_000L % 1_000_000L) / 1000f);
         g.fill(px, py, px + W, py + 3, c(255 * p, accent));
         g.outline(px, py, W, H, c(120 * p, accent));
 
@@ -336,7 +366,15 @@ public class MenuScreen extends Screen {
             String hint = Fakes.seenLines.isEmpty()
                     ? "Keine Zeilen erkannt: auf DonutSMP das Menü neu öffnen"
                     : "Zeile anklicken: G Geld, S Shards, Z Zeit, K Kills, T Tode";
-            g.text(font, hint, px + 16, py + 154, c(140 * q, 0xFFFFFF), false);
+            g.text(font, hint, px + 16, py + 154, c(140 * q, 0xFFFFFF), true);
+            if (Fakes.seenLines.isEmpty()) {
+                int yy = py + 170;
+                g.text(font, "Intern gesehen (für den Entwickler):", px + 16, yy, c(120 * q, 0xFFFFFF), true);
+                for (String d : Fakes.debugLines) {
+                    yy += 11;
+                    g.text(font, d, px + 16, yy, c(120 * q, 0xFFFFFF), true);
+                }
+            }
         } else if (tab == 2) {
             g.text(font, String.valueOf(amount), px + 36 + (50 - font.width(String.valueOf(amount))) / 2, py + 100, c(255 * q, 0xFFFFFF), false);
             g.text(font, shown.size() + " Items", px + 16, py + 108 + 0, c(0, 0xFFFFFF), false);
@@ -347,11 +385,13 @@ public class MenuScreen extends Screen {
         if (!toast.isEmpty() && age < 2.2f) {
             float a = age < 1.6f ? 1f : (2.2f - age) / 0.6f;
             int tw = font.width(toast) + 20;
-            g.fill(width / 2 - tw / 2, py + H - 56, width / 2 + tw / 2, py + H - 36, c(240 * a, mix(panel, accent, 0.45f)));
-            g.text(font, toast, width / 2 - font.width(toast) / 2, py + H - 50, c(255 * a, 0xFFFFFF), false);
+            g.fill(width / 2 - tw / 2, py + H - 84, width / 2 + tw / 2, py + H - 64, c(240 * a, mix(panel, accent, 0.45f)));
+            g.text(font, toast, width / 2 - font.width(toast) / 2, py + H - 78, c(255 * a, 0xFFFFFF), false);
         }
 
         super.extractRenderState(g, mx, my, delta);   // Eingabefelder
+
+        drawDrop(g, mx, my, dt, panel, accent);
 
         if (hovered != null) g.setTooltipForNextFrame(font, hovered.getHoverName(), mx, my);
         for (Btn b : buttons) {
@@ -361,6 +401,50 @@ public class MenuScreen extends Screen {
                 if (n > 0 && n <= lib.size()) g.setTooltipForNextFrame(font, lib.get(n - 1).getHoverName(), mx, my);
             }
         }
+    }
+
+    // ---------- Design-Rolle (klappt auf wie eine Schriftrolle) ----------
+
+    private int[] dropRect() {
+        Btn theme = null;
+        for (Btn b : buttons) if (b.id.equals("theme")) theme = b;
+        int n = Theme.ALL.length;
+        int avail = theme.y - py - 8;
+        int rowH = Math.max(12, Math.min(18, (avail - 14) / n));
+        int full = n * rowH + 14;
+        int w = 176;
+        int x = Math.min(theme.x, px + W - 16 - w);
+        int bottom = theme.y - 4;
+        int h = (int) (full * dropT);
+        return new int[]{x, bottom - h, w, h, rowH, full};
+    }
+
+    private void drawDrop(GuiGraphicsExtractor g, int mx, int my, float dt, int panel, int accent) {
+        dropT = approach(dropT, dropOpen ? 1f : 0f, dt, 11f);
+        if (dropT < 0.01f) return;
+        int[] r = dropRect();
+        int x = r[0], y = r[1], w = r[2], h = r[3], rowH = r[4], full = r[5];
+        float a = Math.min(1f, dropT * 1.6f);
+        g.fill(x, y, x + w, y + h, c(250 * a, mix(panel, 0x000000, 0.35f)));
+        g.outline(x, y, w, h, c(200 * a, accent));
+        g.enableScissor(x, y, x + w, y + h);
+        int bottom = y + h;
+        for (int i = 0; i < Theme.ALL.length; i++) {
+            Theme.T t = Theme.ALL[i];
+            int ry = bottom - full + 8 + i * rowH;   // Eintraege rollen von unten nach oben auf
+            boolean over = mx >= x && mx < x + w && my >= ry && my < ry + rowH && my >= y && my < bottom;
+            float ha = anim("d" + i, over, dt);
+            if (i == Config.data.theme) g.fill(x + 3, ry, x + w - 3, ry + rowH, c(90 * a, accent));
+            else if (ha > 0.02f) g.fill(x + 3, ry, x + w - 3, ry + rowH, c(70 * ha * a, accent));
+            int sw = Math.max(8, rowH - 4);
+            g.fill(x + 8, ry + 2, x + 8 + sw + 6, ry + 2 + sw, c(255 * a, t.panel()));
+            g.fill(x + 8 + sw / 2 + 3, ry + 2, x + 8 + sw + 6, ry + 2 + sw, c(255 * a, t.accent()));
+            g.text(font, t.name(), x + 22 + sw, ry + (rowH - 8) / 2, c(255 * a, 0xFFFFFF), false);
+        }
+        g.disableScissor();
+        // Rollen-Kante oben: wandert beim Aufklappen mit
+        g.fillGradient(x - 2, y - 3, x + w + 2, y + 1, c(255 * a, 0xFFFFFF), c(255 * a, mix(accent, 0x000000, 0.5f)));
+        g.fillGradient(x - 2, bottom - 1, x + w + 2, bottom + 3, c(255 * a, mix(accent, 0x000000, 0.5f)), c(255 * a, 0xFFFFFF));
     }
 
     private ItemStack drawGrid(GuiGraphicsExtractor g, int mx, int my, float dt, float q, int panel, int accent) {
@@ -406,11 +490,36 @@ public class MenuScreen extends Screen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+        if (dropOpen) {
+            int[] r = dropRect();
+            double mx = event.x(), my = event.y();
+            if (mx >= r[0] && mx < r[0] + r[2] && my >= r[1] && my < r[1] + r[3]) {
+                int i = (int) ((my - (r[1] + r[3] - r[5] + 8)) / r[4]);
+                if (i >= 0 && i < Theme.ALL.length) {
+                    Sfx.click(1.6f, 0.3f);
+                    Config.data.theme = i;
+                    Config.save();
+                    dropOpen = false;
+                    if (Theme.isImage() && !BgImage.ensure()) toast("Zieh ein Bild ins Fenster");
+                    rebuildWidgets();
+                }
+                return true;
+            }
+            for (Btn b : buttons) {
+                if (b.id.equals("theme") && b.hit(mx, my)) {
+                    dropOpen = false;
+                    return true;
+                }
+            }
+            dropOpen = false;
+            return true;
+        }
         if (super.mouseClicked(event, doubleClick)) return true;
         // Die Maustasten-Nummer wird bewusst nicht geprueft: sie ist je nach Version anders.
         double mx = event.x(), my = event.y();
         for (Btn b : buttons) {
             if (b.hit(mx, my)) {
+                Sfx.click(1.9f, 0.28f);
                 b.action.run();
                 return true;
             }
@@ -421,6 +530,7 @@ public class MenuScreen extends Screen {
             int idx = row * cols + col;
             if (col < cols && idx >= 0 && idx < shown.size() && (mx - gridX) % 30 < 26 && (my - gridY + scroll) % 30 < 26) {
                 ItemStack chosen = new ItemStack(stacks.get(shown.get(idx)).getItem(), amount);
+                Sfx.click(1.4f, 0.32f);
                 Config.data.hotbar[slot] = Fakes.addStack(chosen);
                 Config.save();
                 toast("Slot " + (slot + 1) + ": " + amount + "x " + chosen.getHoverName().getString());
@@ -435,6 +545,19 @@ public class MenuScreen extends Screen {
         if (Config.data.tab != 2) return false;
         scrollTarget -= (float) sy * 60f;
         return true;
+    }
+
+    @Override
+    public void onFilesDrop(List<Path> paths) {
+        if (paths.isEmpty()) return;
+        if (BgImage.importFile(paths.get(0))) {
+            Config.data.theme = Theme.ALL.length - 1;
+            Config.save();
+            toast("Hintergrundbild gesetzt");
+            rebuildWidgets();
+        } else {
+            toast("Das Bild konnte nicht gelesen werden");
+        }
     }
 
     @Override
