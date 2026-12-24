@@ -54,7 +54,7 @@ public class FakeClient implements ClientModInitializer {
         HudElementRegistry.attachElementAfter(VanillaHudElements.HOTBAR,
                 Identifier.fromNamespaceAndPath("fakeclient", "watermark"), (g, tick) -> {
                     Minecraft mc = Minecraft.getInstance();
-                    if (!Config.data.watermark || !Fakes.active() || mc.options.hideGui) return;
+                    if (!Config.data.watermark || !Fakes.active()) return;
                     int accent = Theme.accent();
                     String text = "Fake Client";
                     int w = mc.font.width(text) + 12;
