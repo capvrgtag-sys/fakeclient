@@ -27,6 +27,11 @@ public class Config {
     public List<JsonElement> seenRanksDonut = new ArrayList<>();
     public String playtime = "";                      // HugoSMP Spielzeit
     public String donutPlaytime = "";
+    public String kills = "", deaths = "", clan = "", ping = "", keyall = "";   // HugoSMP-Zeilen
+    public String donutKills = "", donutDeaths = "";
+    public int lbShow = 0;                            // eigenes Leaderboard: 0 aus, 1 Hugo, 2 Donut
+    public JsonElement lbTitle0, lbTitle1;
+    public List<JsonElement> lbLines0 = new ArrayList<>(), lbLines1 = new ArrayList<>();
     public int tab = 0;                               // 0 = HugoSMP, 1 = DonutSMP
     public String donutMoney = "";
     public String donutShards = "";

@@ -64,11 +64,12 @@ public class MenuScreen extends Screen {
         py = height / 2 - H / 2;
         buttons.clear();
         int tab = Config.data.tab;
-        int tw = (W - 32 - 12) / 3;
+        int tw = (W - 32 - 18) / 4;
 
         add("tab0", 16, 38, tw, 20, () -> Component.literal("HugoSMP"), () -> switchTab(0));
         add("tab1", 16 + tw + 6, 38, tw, 20, () -> Component.literal("DonutSMP"), () -> switchTab(1));
         add("tab2", 16 + 2 * (tw + 6), 38, tw, 20, () -> Component.literal("Fake Items"), () -> switchTab(2));
+        add("tab3", 16 + 3 * (tw + 6), 38, tw, 20, () -> Component.literal("Leaderboard"), () -> switchTab(3));
 
         if (tab == 0) {
             field(16, 70, 120, "Geld", Config.data.money, v -> Config.data.money = v);
@@ -87,16 +88,18 @@ public class MenuScreen extends Screen {
                 add("line" + i, 16 + i * 70, 128, 66, 20, () -> {
                     Integer role = Config.data.donutRoles.get(key);
                     return Fakes.seenLines.get(key).copy()
-                            .append(Component.literal(role == null ? "" : role == 1 ? " G" : role == 2 ? " S" : " Z"));
+                            .append(Component.literal(role == null ? "" : " " + "?GSZKT".charAt(role)));
                 }, () -> {
                     Integer r = Config.data.donutRoles.get(key);
-                    int next = r == null ? 1 : (r + 1) % 4;
+                    int next = r == null ? 1 : (r + 1) % 6;
                     if (next == 0) Config.data.donutRoles.remove(key);
                     else Config.data.donutRoles.put(key, next);
                 });
             }
-        } else {
+        } else if (tab == 2) {
             buildItems();
+        } else {
+            buildLeaderboard();
         }
 
         int fw = (W - 32 - 18) / 4;
@@ -108,6 +111,29 @@ public class MenuScreen extends Screen {
         add("theme", 16 + 2 * (fw + 6), fy, fw, 20, () -> Component.literal("Design: " + Theme.name()),
                 () -> Config.data.theme = (Config.data.theme + 1) % Theme.THEMES.length);
         add("done", 16 + 3 * (fw + 6), fy, fw, 20, () -> Component.literal("Fertig"), this::onClose);
+    }
+
+    private void buildLeaderboard() {
+        int show = Config.data.lbShow;
+        add("lbshow", 16, 70, 200, 20, () -> Component.literal("Anzeige: " + (show == 0 ? "Aus" : show == 1 ? "HugoSMP" : "DonutSMP")),
+                () -> {
+                    Config.data.lbShow = (Config.data.lbShow + 1) % 3;
+                    rebuildWidgets();
+                });
+        add("lbclear", 224, 70, W - 32 - 208, 20, () -> Component.literal("Gespeichertes löschen"), () -> {
+            Fakes.lbClear(Config.data.lbShow == 2 ? 1 : 0);
+            toast("Gelöscht");
+        });
+        if (show == 2) {
+            field(16, 130, 120, "Kills", Config.data.donutKills, v -> Config.data.donutKills = v);
+            field(146, 130, 120, "Tode", Config.data.donutDeaths, v -> Config.data.donutDeaths = v);
+        } else {
+            field(16, 130, 120, "Kills", Config.data.kills, v -> Config.data.kills = v);
+            field(146, 130, 120, "Tode", Config.data.deaths, v -> Config.data.deaths = v);
+            field(276, 130, 120, "Clan", Config.data.clan, v -> Config.data.clan = v);
+            field(16, 158, 120, "Ping", Config.data.ping, v -> Config.data.ping = v);
+            field(146, 158, 120, "Keyall", Config.data.keyall, v -> Config.data.keyall = v);
+        }
     }
 
     private void buildItems() {
@@ -295,10 +321,21 @@ public class MenuScreen extends Screen {
             // grosses Server-Logo, gestochen scharf (Textur ist 2x so gross wie die Zeichnung)
             logo(g, tab == 0 ? "hugo_big" : "donut_big", px + W / 2 - 48, py + H - 28 - 12 - 96, 96, 192);
         }
+        if (tab == 3) {
+            int sel = Config.data.lbShow == 2 ? 1 : 0;
+            String name = sel == 1 ? "DonutSMP" : "HugoSMP";
+            int n = Fakes.lbCount(sel);
+            g.text(font, n == 0 ? name + ": noch nichts gespeichert, spiel einmal auf dem Server"
+                    : name + ": " + n + " Zeilen gespeichert", px + 16, py + 98, c(190 * q, 0xFFFFFF), false);
+            g.text(font, "Geld, Gems, Stars, Spielzeit stellst du im Server-Tab ein.", px + 16, py + 112, c(130 * q, 0xFFFFFF), false);
+            g.text(font, "Das Scoreboard wird automatisch vom Server übernommen,", px + 16, py + 190, c(130 * q, 0xFFFFFF), false);
+            g.text(font, "samt Schrift. Auf anderen Servern und in Einzelspielerwelten zeigt die Mod es rechts an.", px + 16, py + 202, c(130 * q, 0xFFFFFF), false);
+            g.text(font, "Einzelspieler: /spawn und /rtp (brauchen Cheats).", px + 16, py + 220, c(130 * q, 0xFFFFFF), false);
+        }
         if (tab == 1) {
             String hint = Fakes.seenLines.isEmpty()
                     ? "Keine Zeilen erkannt: auf DonutSMP das Menü neu öffnen"
-                    : "Zeile anklicken: G = Geld, S = Shards, Z = Spielzeit, nochmal = aus";
+                    : "Zeile anklicken: G Geld, S Shards, Z Zeit, K Kills, T Tode";
             g.text(font, hint, px + 16, py + 154, c(140 * q, 0xFFFFFF), false);
         } else if (tab == 2) {
             g.text(font, String.valueOf(amount), px + 36 + (50 - font.width(String.valueOf(amount))) / 2, py + 100, c(255 * q, 0xFFFFFF), false);

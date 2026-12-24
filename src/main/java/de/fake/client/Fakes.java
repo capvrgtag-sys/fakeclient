@@ -43,18 +43,26 @@ public class Fakes {
         return profile() >= 0;
     }
 
-    // ---------- DonutSMP: Zeilen ohne Beschriftung, nur Symbol + Zahl ----------
+    // ---------- Scoreboard-Zeilen (HugoSMP mit Beschriftung, DonutSMP nur Symbol + Zahl) ----------
 
     /** Zuletzt gesehene Scoreboard-Zeilen (Symbol -> Zeile), damit du sie im Menue zuordnen kannst. */
     public static final java.util.LinkedHashMap<String, Component> seenLines = new java.util.LinkedHashMap<>();
 
-    private static MutableComponent swap(Component line, int digitAt, String value) {
-        var sib = cut(line, digitAt, digitAt + 1).getSiblings();
+    /** Waehrend true bleiben Zeilen unveraendert (fuer das Speichern des echten Scoreboards). */
+    static boolean bypass;
+
+    /** Ersetzt den Wert ab Position at bis zum Ende des Werts (Symbole der Server-Schrift bleiben stehen). */
+    private static MutableComponent swap(Component line, int at, String value) {
+        String s = line.getString();
+        int end = at;
+        while (end < s.length() && Character.getType(s.charAt(end)) != Character.PRIVATE_USE
+                && !Character.isISOControl(s.charAt(end))) end++;
+        var sib = cut(line, at, at + 1).getSiblings();
         Style style = sib.isEmpty() ? Style.EMPTY : sib.get(0).getStyle();
-        return cut(line, 0, digitAt).append(Component.literal(value).withStyle(x -> style));
+        return cut(line, 0, at).append(Component.literal(value).withStyle(x -> style)).append(cut(line, end, Integer.MAX_VALUE));
     }
 
-    private static MutableComponent donut(MutableComponent line) {
+    private static MutableComponent donut(MutableComponent line, boolean record) {
         String s = line.getString();
         int d = 0;
         while (d < s.length() && !Character.isDigit(s.charAt(d))) d++;
@@ -64,10 +72,19 @@ public class Fakes {
         for (char ch : prefix.toCharArray()) {
             if (Character.isLetterOrDigit(ch)) return line;   // Spielernamen & Co. ignorieren
         }
-        seenLines.put(prefix, line.copy());
-        if (seenLines.size() > 10) seenLines.remove(seenLines.keySet().iterator().next());
+        if (record) {
+            seenLines.put(prefix, line.copy());
+            if (seenLines.size() > 10) seenLines.remove(seenLines.keySet().iterator().next());
+        }
         Integer role = Config.data.donutRoles.get(prefix);
-        String v = role == null ? "" : role == 1 ? Config.data.donutMoney : role == 2 ? Config.data.donutShards : role == 3 ? Config.data.donutPlaytime : "";
+        String v = role == null ? "" : switch (role) {
+            case 1 -> Config.data.donutMoney;
+            case 2 -> Config.data.donutShards;
+            case 3 -> Config.data.donutPlaytime;
+            case 4 -> Config.data.donutKills;
+            case 5 -> Config.data.donutDeaths;
+            default -> "";
+        };
         return v.isEmpty() ? line : swap(line, d, v);
     }
 
@@ -87,20 +104,122 @@ public class Fakes {
 
     public static MutableComponent sidebar(MutableComponent line) {
         int p = profile();
-        if (p < 0) return line;
-        if (p == 1) return donut(line);
+        if (p < 0 || bypass) return line;
+        return editLine(line, p, true);
+    }
+
+    /** Eine Zeile mit den Fake-Werten des Servers p (0 = Hugo, 1 = Donut). */
+    static MutableComponent editLine(MutableComponent line, int p, boolean record) {
+        if (p == 1) return donut(line, record);
         String s = line.getString();
-        String[][] values = {{"Geld ", Config.data.money}, {"Gems ", Config.data.gems}, {"Stars ", Config.data.stars}, {"Spielzeit ", Config.data.playtime}};
+        String[][] values = {{"Geld ", Config.data.money}, {"Gems ", Config.data.gems}, {"Stars ", Config.data.stars},
+                {"Kills ", Config.data.kills}, {"Tode ", Config.data.deaths}, {"Clan ", Config.data.clan},
+                {"Ping ", Config.data.ping}, {"Keyall ", Config.data.keyall}, {"Spielzeit ", Config.data.playtime}};
         for (String[] v : values) {
             int i = s.indexOf(v[0]);
             if (i < 0 || v[1].isEmpty()) continue;
             int at = i + v[0].length();
             while (at + 1 < s.length() && s.charAt(at) == '\u00a7') at += 2;
-            MutableComponent old = cut(line, at, at + 1);
-            Style style = old.getSiblings().isEmpty() ? Style.EMPTY : old.getSiblings().get(0).getStyle();
-            return cut(line, 0, at).append(Component.literal(v[1]).withStyle(x -> style));
+            return swap(line, at, v[1]);
         }
         return line;
+    }
+
+    // ---------- Eigenes Leaderboard: gespeichertes Scoreboard, ueberall anzeigbar ----------
+
+    private static boolean lbDirty;
+
+    private static List<com.google.gson.JsonElement> lbLines(int p) {
+        return p == 1 ? Config.data.lbLines1 : Config.data.lbLines0;
+    }
+
+    public static int lbCount(int p) {
+        return lbLines(p).size();
+    }
+
+    public static void lbClear(int p) {
+        lbLines(p).clear();
+        if (p == 1) Config.data.lbTitle1 = null;
+        else Config.data.lbTitle0 = null;
+        Config.save();
+    }
+
+    private static net.minecraft.world.scores.Objective sidebarObjective() {
+        var level = Minecraft.getInstance().level;
+        return level == null ? null : level.getScoreboard().getDisplayObjective(net.minecraft.world.scores.DisplaySlot.SIDEBAR);
+    }
+
+    /** Speichert das echte Scoreboard des Servers (Titel + Zeilen samt Server-Schrift). */
+    static void snapshot() {
+        var mc = Minecraft.getInstance();
+        int p = profile();
+        if (p < 0 || mc.getCurrentServer() == null || mc.level == null) return;
+        var sb = mc.level.getScoreboard();
+        var obj = sidebarObjective();
+        if (obj == null) return;
+        List<net.minecraft.world.scores.PlayerScoreEntry> entries = new ArrayList<>(sb.listPlayerScores(obj));
+        entries.removeIf(net.minecraft.world.scores.PlayerScoreEntry::isHidden);
+        entries.sort(java.util.Comparator.<net.minecraft.world.scores.PlayerScoreEntry>comparingInt(
+                net.minecraft.world.scores.PlayerScoreEntry::value).reversed()
+                .thenComparing(net.minecraft.world.scores.PlayerScoreEntry::owner, String.CASE_INSENSITIVE_ORDER));
+        List<com.google.gson.JsonElement> lines = new ArrayList<>();
+        bypass = true;
+        try {
+            for (var e : entries.subList(0, Math.min(15, entries.size()))) {
+                Component line = net.minecraft.world.scores.PlayerTeam.formatNameForTeam(sb.getPlayersTeam(e.owner()), e.ownerName());
+                ComponentSerialization.CODEC.encodeStart(ops(), line).result().ifPresent(lines::add);
+            }
+        } finally {
+            bypass = false;
+        }
+        var title = ComponentSerialization.CODEC.encodeStart(ops(), obj.getDisplayName()).result().orElse(null);
+        if (lines.isEmpty() || title == null) return;
+        if (!lines.equals(lbLines(p)) || !title.equals(p == 1 ? Config.data.lbTitle1 : Config.data.lbTitle0)) {
+            lbLines(p).clear();
+            lbLines(p).addAll(lines);
+            if (p == 1) Config.data.lbTitle1 = title;
+            else Config.data.lbTitle0 = title;
+            lbDirty = true;
+        }
+    }
+
+    static void saveIfDirty() {
+        if (lbDirty) {
+            lbDirty = false;
+            Config.save();
+        }
+    }
+
+    /** Zeichnet das gespeicherte Scoreboard rechts am Bildschirmrand wie das normale Server-Scoreboard. */
+    public static void drawLeaderboard(net.minecraft.client.gui.GuiGraphicsExtractor g) {
+        var mc = Minecraft.getInstance();
+        int p = Config.data.lbShow - 1;
+        if (p < 0 || !Config.data.enabled || mc.player == null || mc.level == null) return;
+        // Auf dem passenden Server zeigt das echte Scoreboard schon deine Fake-Werte
+        if (mc.getCurrentServer() != null && profile() == p && sidebarObjective() != null) return;
+        var titleJson = p == 1 ? Config.data.lbTitle1 : Config.data.lbTitle0;
+        if (titleJson == null || lbLines(p).isEmpty()) return;
+        Component title = ComponentSerialization.CODEC.parse(ops(), titleJson).result().orElse(null);
+        if (title == null) return;
+        List<Component> lines = new ArrayList<>();
+        for (var json : lbLines(p)) {
+            ComponentSerialization.CODEC.parse(ops(), json).result()
+                    .ifPresent(c -> lines.add(editLine(c.copy(), p, false)));
+        }
+        var font = mc.font;
+        int maxWidth = font.width(title);
+        for (Component l : lines) maxWidth = Math.max(maxWidth, font.width(l));
+        int n = lines.size();
+        int bottom = g.guiHeight() / 2 + n * 9 / 3;
+        int top = bottom - n * 9;
+        int right = g.guiWidth() - 1;
+        int left = right - maxWidth;
+        g.fill(left - 2, top - 10, right, top - 1, 0x66000000);
+        g.fill(left - 2, top - 1, right, bottom, 0x4C000000);
+        g.text(font, title, right - maxWidth / 2 - font.width(title) / 2, top - 9, 0xFFFFFFFF, false);
+        for (int i = 0; i < n; i++) {
+            g.text(font, lines.get(i), left, top + i * 9, 0xFFFFFFFF, false);
+        }
     }
 
     // ---------- Raenge (pro Server) ----------

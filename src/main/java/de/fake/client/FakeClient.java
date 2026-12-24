@@ -6,6 +6,7 @@ import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
+import net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
@@ -45,8 +46,31 @@ public class FakeClient implements ClientModInitializer {
 
         int[] ticks = {0};
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
-            if (mc.level != null && mc.player != null && ++ticks[0] % 100 == 0) Fakes.collect();
+            if (mc.level == null || mc.player == null) return;
+            ticks[0]++;
+            if (ticks[0] % 100 == 0) Fakes.collect();
+            if (ticks[0] % 20 == 0) Fakes.snapshot();
+            if (ticks[0] % 200 == 0) Fakes.saveIfDirty();
         });
+
+        // /spawn und /rtp in Einzelspielerwelten (braucht Cheats). Auf Servern bleiben die echten Befehle.
+        ClientSendMessageEvents.ALLOW_COMMAND.register(command -> {
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.player == null || mc.getCurrentServer() != null) return true;
+            String cmd = command.trim().toLowerCase();
+            if (cmd.equals("spawn")) {
+                mc.player.connection.sendCommand("spreadplayers 0 0 0 1 false @s");
+                return false;
+            }
+            if (cmd.equals("rtp")) {
+                mc.player.connection.sendCommand("spreadplayers 0 0 200 5000 false @s");
+                return false;
+            }
+            return true;
+        });
+
+        HudElementRegistry.attachElementAfter(VanillaHudElements.HOTBAR,
+                Identifier.fromNamespaceAndPath("fakeclient", "leaderboard"), (g, tick) -> Fakes.drawLeaderboard(g));
 
         ClientReceiveMessageEvents.MODIFY_GAME.register((message, overlay) -> overlay ? message : Fakes.chat(message));
 
