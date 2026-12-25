@@ -43,7 +43,7 @@ public class PauseButton {
                 if (r == null) return true;
                 double x = event.x(), y = event.y();
                 if (x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[2]) {
-                    Sfx.click(1.9f, 0.28f);
+                    Sfx.open();
                     Minecraft.getInstance().gui.setScreen(new MenuScreen());
                     return false;
                 }

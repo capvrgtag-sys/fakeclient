@@ -52,14 +52,15 @@ public class Fakes {
     static boolean bypass;
 
     /** Ersetzt den Wert ab Position at bis zum Ende des Werts (Symbole der Server-Schrift bleiben stehen). */
-    private static MutableComponent swap(Component line, int at, String value) {
+    private static MutableComponent swap(Component line, int at, String value, boolean keepTail) {
         String s = plain(line);
         int end = at;
         while (end < s.length() && Character.getType(s.charAt(end)) != Character.PRIVATE_USE
                 && !Character.isISOControl(s.charAt(end))) end++;
         var sib = cut(line, at, at + 1).getSiblings();
         Style style = sib.isEmpty() ? Style.EMPTY : sib.get(0).getStyle();
-        return cut(line, 0, at).append(Component.literal(value).withStyle(x -> style)).append(cut(line, end, Integer.MAX_VALUE));
+        MutableComponent out = cut(line, 0, at).append(Component.literal(value).withStyle(x -> style));
+        return keepTail ? out.append(cut(line, end, Integer.MAX_VALUE)) : out;
     }
 
     /** Die zuletzt gesehenen Zeilen, wie sie intern aussehen (Hilfe zur Fehlersuche im Menue). */
@@ -106,7 +107,7 @@ public class Fakes {
             case 5 -> Config.data.donutDeaths;
             default -> "";
         };
-        return v.isEmpty() ? line : swap(line, d, v);
+        return v.isEmpty() ? line : swap(line, d, v, false);   // Donut: nichts hinter dem Wert (sonst "PAD")
     }
 
     /** Text genau so, wie cut() ihn indiziert (Sprites/Objekte zaehlen nicht mit). */
@@ -159,7 +160,7 @@ public class Fakes {
             if (i < 0 || v[1].isEmpty()) continue;
             int at = i + v[0].length();
             while (at + 1 < s.length() && s.charAt(at) == '\u00a7') at += 2;
-            return swap(line, at, v[1]);
+            return swap(line, at, v[1], true);
         }
         return line;
     }
@@ -296,7 +297,6 @@ public class Fakes {
     private static Component rankPart(Component full, int nameAt, int p) {
         String s = plain(full);
         int bar = p == 1 ? s.lastIndexOf('|', nameAt) : -1;
-        if (p == 1 && bar < 0) return null;
         return cut(full, bar + 1, nameAt);
     }
 
@@ -349,8 +349,20 @@ public class Fakes {
     /** Gemerkte Raenge plus Vorlagen fuer alle, die noch fehlen. */
     public static List<Component> allRanks(int p) {
         List<Component> out = savedRanks(p);
-        String[] names = p == 1 ? new String[]{"MEDIA"} : new String[]{"MOD", "FAMOUS", "TESTER", "MEDIA", "PREMIUM"};
-        int[] colors = p == 1 ? new int[]{0xFF55FF} : new int[]{0xFFA51F, 0xFFD700, 0x55FF55, 0xA335EE, 0xB57EDC};
+        if (p == 1) {
+            // DonutSMP zeigt Symbole statt Woerter: lila Stern, gruener Stern, pinkes Symbol (nur aehnlich)
+            String[] marks = {"\u2605 ", "\u2605  ", "\u2665 "};
+            int[] cols = {0xB050FF, 0x55FF55, 0xFF55C8};
+            for (int i = 0; i < marks.length; i++) {
+                String mark = marks[i];
+                if (out.stream().anyMatch(c -> c.getString().equals(mark))) continue;
+                int color = cols[i];
+                out.add(Component.literal(mark).withStyle(s -> s.withColor(color)));
+            }
+            return out;
+        }
+        String[] names = {"MOD", "FAMOUS", "TESTER", "MEDIA", "PREMIUM"};
+        int[] colors = {0xFFA51F, 0xFFD700, 0x55FF55, 0xFF55FF, 0xB57EDC};
         for (int i = 0; i < names.length; i++) {
             String name = names[i];
             if (out.stream().anyMatch(c -> c.getString().contains(name))) continue;
@@ -368,7 +380,7 @@ public class Fakes {
         int keep;
         if (p == 1) {
             int bar = s.lastIndexOf('|', i);
-            keep = bar >= 0 ? bar + 1 : 0;
+            keep = bar >= 0 ? bar + 1 : i;   // ohne "|": alles vor dem Namen bleibt (z. B. Flamme), Rang kommt dazu
         } else {
             keep = keepPrefix ? i : 0;
         }
@@ -433,6 +445,53 @@ public class Fakes {
         }
         out.add(target >= 0 ? target : mine, me);
         return out;
+    }
+
+    // ---------- Chat-Ping ----------
+
+    /** Ton, wenn dein Name im Text einer Chatnachricht steht (nicht beim Absender). */
+    public static void mention(Component message) {
+        if (!Config.data.mentionPing) return;
+        var mc = Minecraft.getInstance();
+        if (mc.player == null) return;
+        PlayerInfo me = mc.player.connection.getPlayerInfo(mc.player.getUUID());
+        if (me == null) return;
+        String name = me.getProfile().name().toLowerCase();
+        String text = plain(message).toLowerCase();
+        int colon = text.indexOf(':');
+        String body = colon >= 0 ? text.substring(colon + 1) : text;
+        if (body.contains(name)) Sfx.ping();
+    }
+
+    // ---------- Worth (wie auf DonutSMP: "~$ 75" im Tooltip) ----------
+
+    public static boolean isFake(ItemStack stack) {
+        for (ItemStack a : applied) {
+            if (a != null && a == stack) return true;
+        }
+        if (library != null) {
+            for (ItemStack l : library) {
+                if (l == stack) return true;
+            }
+        }
+        return false;
+    }
+
+    public static Component worthOf(ItemStack stack) {
+        if (Config.data.worth.isEmpty() || !Config.data.enabled) return null;
+        String v = Config.data.worth.get(net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem()).toString());
+        if (v == null || v.isBlank()) return null;
+        return Component.literal("~").withStyle(s -> s.withColor(0xAAAAAA))
+                .append(Component.literal("$ ").withStyle(s -> s.withColor(0x55FF55)))
+                .append(Component.literal(v).withStyle(s -> s.withColor(0xFFFFFF)));
+    }
+
+    /** Tooltip-Zeile: bei Fake-Items immer, bei echten Items nur in Einzelspielerwelten. */
+    public static Component worthTooltip(ItemStack stack) {
+        var mc = Minecraft.getInstance();
+        if (mc.player == null) return null;
+        if (!isFake(stack) && mc.getCurrentServer() != null) return null;
+        return worthOf(stack);
     }
 
     // ---------- Items ----------
@@ -512,6 +571,63 @@ public class Fakes {
             }
         }
         return null;
+    }
+
+    // ---------- Fake-Items wirklich in der Hand ----------
+
+    private static final ItemStack[] applied = new ItemStack[9];
+
+    /**
+     * Legt deine Fake-Items in leere Hotbar-Plaetze (nur bei dir im Client, der Server weiss nichts davon).
+     * So siehst du sie in der Hand, in der Ich-Ansicht und in F5 wie echte Items.
+     */
+    static void tickHeld() {
+        var mc = Minecraft.getInstance();
+        if (mc.player == null) {
+            java.util.Arrays.fill(applied, null);
+            return;
+        }
+        var inv = mc.player.getInventory();
+        boolean allow = active();
+        var items = allow ? library() : null;
+        for (int i = 0; i < 9; i++) {
+            ItemStack cur = inv.getItem(i);
+            int n = Config.data.hotbar[i];
+            ItemStack want = allow && n > 0 && n <= items.size() ? items.get(n - 1) : ItemStack.EMPTY;
+            if (applied[i] != null) {
+                if (cur != applied[i]) {
+                    applied[i] = null;                                   // vom Server oder von dir ersetzt
+                } else if (want.isEmpty() || !ItemStack.matches(want, cur)) {
+                    inv.setItem(i, ItemStack.EMPTY);
+                    applied[i] = null;
+                    cur = ItemStack.EMPTY;
+                } else {
+                    continue;
+                }
+            }
+            if (cur.isEmpty() && !want.isEmpty()) {
+                ItemStack copy = want.copy();
+                inv.setItem(i, copy);
+                applied[i] = copy;
+            }
+        }
+    }
+
+    /** True, wenn du gerade ein Fake-Item in der Haupthand haeltst (dann werden Klicks blockiert). */
+    public static boolean holdingFake(net.minecraft.world.entity.player.Player player) {
+        ItemStack main = player.getMainHandItem();
+        for (ItemStack a : applied) {
+            if (a != null && a == main) return true;
+        }
+        return false;
+    }
+
+    public static void runCommand(String text) {
+        var mc = Minecraft.getInstance();
+        if (mc.player == null || text == null) return;
+        String cmd = text.strip();
+        while (cmd.startsWith("/")) cmd = cmd.substring(1);
+        if (!cmd.isEmpty()) mc.player.connection.sendCommand(cmd);
     }
 
     public static ItemStack fakeMainHand() {

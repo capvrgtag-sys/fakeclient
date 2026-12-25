@@ -35,6 +35,10 @@ public class Config {
     public int server = 0;                            // zuletzt gewaehlter Server-Tab (0 Hugo, 1 Donut)
     public boolean keyEnabled = false;                // Menue-Taste (J) ist normalerweise aus
     public boolean sound = true;
+    public String cmd1 = "spawn", cmd2 = "rtp";       // Schnellbefehle
+    public boolean mentionPing = true;
+    public boolean clock = true;
+    public java.util.Map<String, String> worth = new java.util.HashMap<>();   // Item-Id -> Worth-Text
     public int tab = 0;                               // 0 = HugoSMP, 1 = DonutSMP
     public String donutMoney = "";
     public String donutShards = "";

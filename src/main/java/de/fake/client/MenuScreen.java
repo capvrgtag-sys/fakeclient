@@ -12,8 +12,6 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -51,11 +49,13 @@ public class MenuScreen extends Screen {
     private boolean dropOpen;
     private float dropT;
     private int slot = 0, amount = 1;
+    private String worthInput = "";
     private float scroll, scrollTarget;
     private int gridX, gridY, gridW, gridH, cols;
 
     public MenuScreen() {
         super(Component.literal("Fake Client"));
+        Sfx.open();
     }
 
     // ---------- Aufbau ----------
@@ -68,12 +68,13 @@ public class MenuScreen extends Screen {
         py = height / 2 - H / 2;
         buttons.clear();
         int tab = Config.data.tab;
-        int tw = (W - 32 - 18) / 4;
+        int tw = (W - 32 - 24) / 5;
 
         add("tab0", 16, 38, tw, 20, () -> Component.literal("HugoSMP"), () -> switchTab(0));
         add("tab1", 16 + tw + 6, 38, tw, 20, () -> Component.literal("DonutSMP"), () -> switchTab(1));
         add("tab2", 16 + 2 * (tw + 6), 38, tw, 20, () -> Component.literal("Fake Items"), () -> switchTab(2));
         add("tab3", 16 + 3 * (tw + 6), 38, tw, 20, () -> Component.literal("Leaderboard"), () -> switchTab(3));
+        add("tab4", 16 + 4 * (tw + 6), 38, tw, 20, () -> Component.literal("Extras"), () -> switchTab(4));
 
         if (tab == 0) {
             field(16, 70, 120, "Geld", Config.data.money, v -> Config.data.money = v);
@@ -102,34 +103,17 @@ public class MenuScreen extends Screen {
             }
         } else if (tab == 2) {
             buildItems();
-        } else {
+        } else if (tab == 3) {
             buildLeaderboard();
-        }
-
-        if (Theme.isImage()) {
-            EditBox path = new EditBox(font, px + 150, py + 8, W - 150 - 62, 20, Component.literal("Bildpfad"));
-            path.setMaxLength(260);
-            path.setHint(Component.literal("Bild hierher ziehen oder Pfad einfügen"));
-            path.setResponder(v -> {
-                String clean = v.strip().replace("\"", "");
-                if (clean.isEmpty()) return;
-                try {
-                    Path pth = Path.of(clean);
-                    if (Files.isRegularFile(pth)) toast(BgImage.importFile(pth) ? "Hintergrundbild gesetzt" : "Bild nicht lesbar");
-                } catch (Exception ignored) {
-                }
-            });
-            addRenderableWidget(path);
+        } else {
+            buildExtras();
         }
 
         int half = (W - 32 - 6) / 2;
         add("key", 16, H - 54, half, 20, () -> Component.literal("Menü-Taste: " + (Config.data.keyEnabled ? "AN" : "AUS")),
                 () -> Config.data.keyEnabled = !Config.data.keyEnabled);
         add("snd", 16 + half + 6, H - 54, half, 20, () -> Component.literal("Klick-Sound: " + (Config.data.sound ? "AN" : "AUS")),
-                () -> {
-                    Config.data.sound = !Config.data.sound;
-                    Sfx.click(1.3f, 0.3f);
-                });
+                () -> Config.data.sound = !Config.data.sound);
 
         int fw = (W - 32 - 18) / 4;
         int fy = H - 28;
@@ -140,6 +124,16 @@ public class MenuScreen extends Screen {
         add("theme", 16 + 2 * (fw + 6), fy, fw, 20, () -> Component.literal("Design: " + Theme.name()),
                 () -> dropOpen = !dropOpen);
         add("done", 16 + 3 * (fw + 6), fy, fw, 20, () -> Component.literal("Fertig"), this::onClose);
+    }
+
+    private void buildExtras() {
+        int half = (W - 32 - 6) / 2;
+        add("ping", 16, 70, half, 20, () -> Component.literal("Chat-Ping: " + (Config.data.mentionPing ? "AN" : "AUS")),
+                () -> Config.data.mentionPing = !Config.data.mentionPing);
+        add("clock", 16 + half + 6, 70, half, 20, () -> Component.literal("Uhr-Anzeige: " + (Config.data.clock ? "AN" : "AUS")),
+                () -> Config.data.clock = !Config.data.clock);
+        field(16, 140, half, "Befehl 1 (ohne /)", Config.data.cmd1, v -> Config.data.cmd1 = v);
+        field(16 + half + 6, 140, half, "Befehl 2 (ohne /)", Config.data.cmd2, v -> Config.data.cmd2 = v);
     }
 
     private void buildLeaderboard() {
@@ -197,15 +191,21 @@ public class MenuScreen extends Screen {
             int v = chips[i];
             add("chip" + v, 116 + i * 34, y, 30, 20, () -> Component.literal(String.valueOf(v)), () -> amount = v);
         }
-        add("clear", 256, y, W - 32 - 240, 20, () -> Component.literal("Slot " + (slot + 1) + " leeren"), () -> {
+        EditBox worth = new EditBox(font, px + 256, py + y, 68, 20, Component.literal("Worth"));
+        worth.setMaxLength(16);
+        worth.setHint(Component.literal("Worth"));
+        worth.setValue(worthInput);
+        worth.setResponder(v -> worthInput = v);
+        addRenderableWidget(worth);
+        add("clear", 330, y, W - 16 - 330, 20, () -> Component.literal("Slot " + (slot + 1) + " leeren"), () -> {
             Config.data.hotbar[slot] = 0;
             toast("Slot " + (slot + 1) + " geleert");
         });
 
         gridX = px + 16;
-        gridY = py + 122;
+        gridY = py + 134;
         gridW = W - 32;
-        gridH = H - 122 - 62;
+        gridH = H - 134 - 62;
         cols = Math.max(1, gridW / 30);
         filter();
     }
@@ -351,6 +351,15 @@ public class MenuScreen extends Screen {
             // grosses Server-Logo, gestochen scharf (Textur ist 2x so gross wie die Zeichnung)
             logo(g, tab == 0 ? "hugo_big" : "donut_big", px + W / 2 - 48, py + H - 28 - 12 - 96, 96, 192);
         }
+        if (tab == 4) {
+            g.text(font, "Schnellbefehle: Diese Taste legst du in Minecraft unter Steuerung fest.", px + 16, py + 106, c(190 * q, 0xFFFFFF), true);
+            g.text(font, "Der Befehl wird beim Tastendruck abgeschickt, z. B. spawn oder rtp.", px + 16, py + 118, c(130 * q, 0xFFFFFF), true);
+            String k1 = FakeClient.cmd1 == null ? "?" : FakeClient.cmd1.getTranslatedKeyMessage().getString();
+            String k2 = FakeClient.cmd2 == null ? "?" : FakeClient.cmd2.getTranslatedKeyMessage().getString();
+            g.text(font, "Taste 1: " + k1 + "     Taste 2: " + k2, px + 16, py + 166, c(190 * q, 0xFFFFFF), true);
+            g.text(font, "Chat-Ping: Ton, wenn dein Name im Chat steht.", px + 16, py + 196, c(130 * q, 0xFFFFFF), true);
+            g.text(font, "Uhr: Uhrzeit und Sitzungszeit unter dem Logo oben rechts.", px + 16, py + 208, c(130 * q, 0xFFFFFF), true);
+        }
         if (tab == 3) {
             int sel = Config.data.lbShow == 2 ? 1 : 0;
             String name = sel == 1 ? "DonutSMP" : "HugoSMP";
@@ -377,7 +386,7 @@ public class MenuScreen extends Screen {
             }
         } else if (tab == 2) {
             g.text(font, String.valueOf(amount), px + 36 + (50 - font.width(String.valueOf(amount))) / 2, py + 100, c(255 * q, 0xFFFFFF), false);
-            g.text(font, shown.size() + " Items", px + 16, py + 108 + 0, c(0, 0xFFFFFF), false);
+            g.text(font, "Worth: Wert eintippen, dann Item anklicken (- löscht). Zeigt sich als ~$ im Tooltip.", px + 16, py + 119, c(150 * q, 0xFFFFFF), true);
             hovered = drawGrid(g, mx, my, dt, q, panel, accent);
         }
 
@@ -393,7 +402,11 @@ public class MenuScreen extends Screen {
 
         drawDrop(g, mx, my, dt, panel, accent);
 
-        if (hovered != null) g.setTooltipForNextFrame(font, hovered.getHoverName(), mx, my);
+        if (hovered != null) {
+            Component name = hovered.getHoverName();
+            Component worth = Fakes.worthOf(hovered);
+            g.setTooltipForNextFrame(font, worth == null ? name : name.copy().append(Component.literal("   ")).append(worth), mx, my);
+        }
         for (Btn b : buttons) {
             if (b.id.startsWith("slot") && b.hit(mx, my)) {
                 int n = Config.data.hotbar[Integer.parseInt(b.id.substring(4))];
@@ -488,6 +501,20 @@ public class MenuScreen extends Screen {
 
     // ---------- Eingabe ----------
 
+    private void playFor(String id) {
+        switch (id) {
+            case "tab0", "tab1", "tab2", "tab3", "tab4" -> Sfx.tab();
+            case "ping" -> { if (Config.data.mentionPing) Sfx.switchOn(); else Sfx.switchOff(); }
+            case "clock" -> { if (Config.data.clock) Sfx.switchOn(); else Sfx.switchOff(); }
+            case "on" -> { if (Config.data.enabled) Sfx.switchOn(); else Sfx.switchOff(); }
+            case "mark" -> { if (Config.data.watermark) Sfx.switchOn(); else Sfx.switchOff(); }
+            case "key" -> { if (Config.data.keyEnabled) Sfx.switchOn(); else Sfx.switchOff(); }
+            case "snd" -> { if (Config.data.sound) Sfx.switchOn(); }
+            case "theme" -> Sfx.open();
+            default -> Sfx.click();
+        }
+    }
+
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         if (dropOpen) {
@@ -496,11 +523,10 @@ public class MenuScreen extends Screen {
             if (mx >= r[0] && mx < r[0] + r[2] && my >= r[1] && my < r[1] + r[3]) {
                 int i = (int) ((my - (r[1] + r[3] - r[5] + 8)) / r[4]);
                 if (i >= 0 && i < Theme.ALL.length) {
-                    Sfx.click(1.6f, 0.3f);
+                    Sfx.select();
                     Config.data.theme = i;
                     Config.save();
                     dropOpen = false;
-                    if (Theme.isImage() && !BgImage.ensure()) toast("Zieh ein Bild ins Fenster");
                     rebuildWidgets();
                 }
                 return true;
@@ -519,8 +545,8 @@ public class MenuScreen extends Screen {
         double mx = event.x(), my = event.y();
         for (Btn b : buttons) {
             if (b.hit(mx, my)) {
-                Sfx.click(1.9f, 0.28f);
                 b.action.run();
+                playFor(b.id);
                 return true;
             }
         }
@@ -530,8 +556,12 @@ public class MenuScreen extends Screen {
             int idx = row * cols + col;
             if (col < cols && idx >= 0 && idx < shown.size() && (mx - gridX) % 30 < 26 && (my - gridY + scroll) % 30 < 26) {
                 ItemStack chosen = new ItemStack(stacks.get(shown.get(idx)).getItem(), amount);
-                Sfx.click(1.4f, 0.32f);
+                Sfx.select();
                 Config.data.hotbar[slot] = Fakes.addStack(chosen);
+                String wv = worthInput.strip();
+                String wkey = BuiltInRegistries.ITEM.getKey(chosen.getItem()).toString();
+                if (wv.equals("-")) Config.data.worth.remove(wkey);
+                else if (!wv.isEmpty()) Config.data.worth.put(wkey, wv);
                 Config.save();
                 toast("Slot " + (slot + 1) + ": " + amount + "x " + chosen.getHoverName().getString());
                 return true;
@@ -545,19 +575,6 @@ public class MenuScreen extends Screen {
         if (Config.data.tab != 2) return false;
         scrollTarget -= (float) sy * 60f;
         return true;
-    }
-
-    @Override
-    public void onFilesDrop(List<Path> paths) {
-        if (paths.isEmpty()) return;
-        if (BgImage.importFile(paths.get(0))) {
-            Config.data.theme = Theme.ALL.length - 1;
-            Config.save();
-            toast("Hintergrundbild gesetzt");
-            rebuildWidgets();
-        } else {
-            toast("Das Bild konnte nicht gelesen werden");
-        }
     }
 
     @Override
